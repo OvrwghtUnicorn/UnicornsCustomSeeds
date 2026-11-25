@@ -291,6 +291,9 @@ namespace UnicornsCustomSeeds.Seeds
             if (baseAvatarEquippablePrefab == null) throw new InvalidOperationException("Base avatar equippable prefab not initialized.");
             AvatarEquippable newAvatarEquip = UnityEngine.Object.Instantiate(baseAvatarEquippablePrefab, rootGameObject);
             GrowLabel (newAvatarEquip.transform, newDefId);
+            // Without this the clone keeps the base AssetPath and every peer loads the
+            // OG Kush vial from Resources — the clone is never shown.
+            AvatarEquippableSync.Register(AvatarEquippableSync.KeyPrefix + newDefId, newAvatarEquip);
             return newAvatarEquip;
         }
 

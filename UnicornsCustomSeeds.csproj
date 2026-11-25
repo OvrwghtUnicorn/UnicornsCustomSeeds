@@ -84,7 +84,13 @@
 		<Compile Include="Seeds\SeedVialLabel.cs" />
 		<Compile Include="Managers\StashManager.cs" />
 		<Compile Include="TemplateUtils\AssetBundleUtils.cs" />
+		<Compile Include="TemplateUtils\MaterialUtils.cs" />
 		<Compile Include="TemplateUtils\Utility.cs" />
+		<Compile Include="Managers\AvatarEquippableSync.cs" />
+		<Compile Include="Patches\AvatarEquippablePatches.cs" />
+		<Compile Include="Seeds\PseudoVisuals.cs" />
+		<Compile Include="Seeds\PrefabCloneUtils.cs" />
+		<Compile Include="Patches\CauldronLeafVisualPatches.cs" />
 		<Folder Include="Assets\" />
 		<EmbeddedResource Include="Assets\customshaders" />
 		<!--Uncomment

@@ -59,6 +59,35 @@ namespace UnicornsCustomSeeds.Seeds
         private QualityItemDefinition baseCocaLeafDefinition;
         private QualityItemDefinition baseCocaineBaseDefinition;
 
+        // Material names in the coca prefabs. Prefixes, so a "_0"-style suffix still matches.
+        public const string LeafMaterial = "coca leaf mat";
+        public const string StemMaterial = "coca stem mat";
+        private const string CocaineBaseMaterial = "cocaine base mat";
+
+        // Source materials, read once from the vanilla prefabs. Null when not found — the
+        // items then keep their vanilla look instead of failing.
+        private Material leafMaterialSource;
+        private Material stemMaterialSource;
+        private Material cocaineBaseMaterialSource;
+
+        // Greyscale copy of the leaf's green texture, built on first use and kept for the
+        // session (shared by every mix's leaf material). See MaterialUtils.CreateGreyscaleCopy.
+        private Texture2D greyLeafTexture;
+        private bool greyLeafTextureTried;
+
+        // Custom leaf ID → its tinted leaf/stem materials. Read by the cauldron task patch,
+        // whose leaves come from Cauldron.CocaLeafPrefab rather than the leaf definition.
+        public static readonly Dictionary<string, (Material leaf, Material stem)> CustomLeafMaterials
+            = new Dictionary<string, (Material leaf, Material stem)>();
+
+        // Every material made for the current save, destroyed with the clones.
+        private readonly List<Material> mixMaterials = new List<Material>();
+
+        // Custom leaf ID → recoloured clone of Cauldron.CocaLeafPrefab, built on first use.
+        // The cauldron spawns its own leaf prefab instead of the leaf definition's (which has
+        // no StationItem at all), so this is the only way to colour cauldron leaves.
+        private readonly Dictionary<string, StationItem> cauldronLeafPrefabs = new Dictionary<string, StationItem>();
+
         public CocaFactory(SeedDefinition baseSeed, QualityItemDefinition baseCocaLeaf, QualityItemDefinition baseCocaineBase)
         {
             baseSeedDefinition = baseSeed;
@@ -91,6 +120,21 @@ namespace UnicornsCustomSeeds.Seeds
             go.SetActive(false);
             GameObject.DontDestroyOnLoad(go);
             rootGameObject = go.transform;
+
+            ResolveMaterialSources();
+        }
+
+        private void ResolveMaterialSources()
+        {
+            GameObject leafStored = baseCocaLeafDefinition?.StoredItem?.gameObject;
+            GameObject baseStored = baseCocaineBaseDefinition?.StoredItem?.gameObject;
+
+            leafMaterialSource = MaterialUtils.FindMaterial(leafStored, LeafMaterial);
+            stemMaterialSource = MaterialUtils.FindMaterial(leafStored, StemMaterial);
+            cocaineBaseMaterialSource = MaterialUtils.FindMaterial(baseStored, CocaineBaseMaterial);
+
+            if (leafMaterialSource == null || stemMaterialSource == null || cocaineBaseMaterialSource == null)
+                Utility.Error($"CocaFactory: material sources leaf={leafMaterialSource != null}, stem={stemMaterialSource != null}, base={cocaineBaseMaterialSource != null} — missing ones keep the vanilla look.");
         }
 
         public void DeleteChildren()
@@ -98,6 +142,59 @@ namespace UnicornsCustomSeeds.Seeds
             rootGameObject.DeleteChildren(true, false);
             CustomLeafIdToBaseId.Clear();
             CustomBaseIdToMixId.Clear();
+            CustomLeafMaterials.Clear();
+            cauldronLeafPrefabs.Clear();   // the clones themselves died with rootGameObject's children
+            foreach (Material m in mixMaterials)
+            {
+                if (m != null) UnityEngine.Object.Destroy(m);
+            }
+            mixMaterials.Clear();
+        }
+
+        /// <summary>
+        /// A recoloured copy of the cauldron's own leaf prefab for this custom leaf, or null
+        /// when the leaf isn't custom (or has no materials) — callers then keep the vanilla
+        /// prefab. Cached per leaf; cleared with the factory root between saves.
+        /// </summary>
+        public StationItem GetCauldronLeafPrefab(string leafId, StationItem vanillaPrefab)
+        {
+            if (vanillaPrefab == null || string.IsNullOrEmpty(leafId)) return null;
+            if (!CustomLeafMaterials.TryGetValue(leafId, out var mats)) return null;
+
+            if (cauldronLeafPrefabs.TryGetValue(leafId, out StationItem cached) && cached != null)
+                return cached;
+
+            StationItem clone = PrefabCloneUtils.CloneWithMaterials(vanillaPrefab, rootGameObject, $"{leafId}_CauldronLeaf",
+                (LeafMaterial, mats.leaf), (StemMaterial, mats.stem));
+            cauldronLeafPrefabs[leafId] = clone;
+            return clone;
+        }
+
+        private Texture2D GetGreyLeafTexture()
+        {
+            if (greyLeafTextureTried) return greyLeafTexture;
+            greyLeafTextureTried = true;
+
+            Texture source = null;
+            if (leafMaterialSource != null)
+            {
+                if (leafMaterialSource.HasProperty("_BaseMap")) source = leafMaterialSource.GetTexture("_BaseMap");
+                if (source == null && leafMaterialSource.HasProperty("_MainTex")) source = leafMaterialSource.GetTexture("_MainTex");
+            }
+
+            greyLeafTexture = MaterialUtils.CreateGreyscaleCopy(source, "Coca leaf tex (grey)");
+            // Session-lived, but between saves no material references it — keep
+            // Resources.UnloadUnusedAssets from collecting it. (DontDestroyOnLoad is for
+            // GameObjects only.)
+            if (greyLeafTexture != null) greyLeafTexture.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            return greyLeafTexture;
+        }
+
+        private Material CreateMixMaterial(Material source, Color color, string suffix)
+        {
+            Material mat = MaterialUtils.CreateTinted(source, color, suffix);
+            if (mat != null) mixMaterials.Add(mat);
+            return mat;
         }
 
         public SeedDefinition CreateCocaSeedDefinition(ProductDefinition cocaineDef)
@@ -300,6 +397,7 @@ namespace UnicornsCustomSeeds.Seeds
             }
 
             AssignCocaIntermediateIcon(clone, SeedVisualsManager.baseCocaBaseSprite, appearance);
+            ApplyCocaineBaseVisuals(clone, appearance);
 
             // Register for CauldronPatches: base ID ? target mix ID
             CustomBaseIdToMixId[clone.ID] = cocaineDef.ID;
@@ -317,14 +415,75 @@ namespace UnicornsCustomSeeds.Seeds
             clone.ID = $"{cocaineDef.ID}_customcocaleaf";
             clone.name = clone.ID;
             clone.Name = $"Coca Leaf ({cocaineDef.name})";
-            // StationItem shared � controls Cauldron cook time; output overridden in patch
+            // StationItem shared � controls Cauldron cook time; output overridden in patch.
+            // ApplyCocaLeafVisuals replaces it with a recoloured clone, which keeps the same
+            // CookableModule values.
             clone.StationItem = baseCocaLeafDefinition.StationItem;
 
             AssignCocaIntermediateIcon(clone, SeedVisualsManager.baseCocaLeafSprite, appearance);
+            ApplyCocaLeafVisuals(clone, appearance);
 
             // Register for CauldronPatches: leaf ID ? base ID
             CustomLeafIdToBaseId[clone.ID] = customBase.ID;
             return clone;
+        }
+
+        /// <summary>
+        /// Gives the custom leaf its own stored/equippable/station prefabs with leaf and stem
+        /// both in the mix colour. The drying rack draws from the stored prefab, so it's
+        /// covered too. Cauldron leaves are not: see CauldronLeafPrefabSwap.
+        /// </summary>
+        private void ApplyCocaLeafVisuals(QualityItemDefinition clone, CocaineAppearanceSettings appearance)
+        {
+            if (appearance == null || leafMaterialSource == null || stemMaterialSource == null) return;
+
+            try
+            {
+                // Mix colours are often pastel (bighaze is pale pink), which on a leaf reads as
+                // washed-out white rather than as a colour — raise the saturation for leaves.
+                Color leafColor = SeedVisualsManager.BoostSaturation(appearance.MainColor);
+                Material leafMat = CreateMixMaterial(leafMaterialSource, leafColor, clone.ID);
+                Material stemMat = CreateMixMaterial(stemMaterialSource, leafColor, clone.ID);
+
+                // The leaf texture is green, and _BaseColor multiplies over it: a red mix came
+                // out muddy olive. Swap in a greyscale copy so the mix colour shows as-is.
+                MaterialUtils.SetBaseTexture(leafMat, GetGreyLeafTexture());
+                CustomLeafMaterials[clone.ID] = (leafMat, stemMat);
+
+                var swaps = new[] { (LeafMaterial, leafMat), (StemMaterial, stemMat) };
+                clone.StoredItem = PrefabCloneUtils.CloneWithMaterials(baseCocaLeafDefinition.StoredItem, rootGameObject, $"{clone.ID}_Stored", swaps);
+                clone.StationItem = PrefabCloneUtils.CloneWithMaterials(baseCocaLeafDefinition.StationItem, rootGameObject, $"{clone.ID}_StationItem", swaps);
+                clone.Equippable = PrefabCloneUtils.CloneEquippable(baseCocaLeafDefinition.Equippable, rootGameObject, clone.ID, swaps);
+            }
+            catch (Exception e)
+            {
+                Utility.PrintException(e, $"CocaFactory.ApplyCocaLeafVisuals('{clone.ID}')");
+            }
+        }
+
+        /// <summary>
+        /// Cocaine base in the mix's MainColor — the colour the finished cocaine gets. The
+        /// station item is already a per-mix clone (for CookableModule.Product), so it is
+        /// recoloured in place; stored and equippable prefabs are cloned here.
+        /// </summary>
+        private void ApplyCocaineBaseVisuals(QualityItemDefinition clone, CocaineAppearanceSettings appearance)
+        {
+            if (appearance == null || cocaineBaseMaterialSource == null) return;
+
+            try
+            {
+                Material baseMat = CreateMixMaterial(cocaineBaseMaterialSource, appearance.MainColor, clone.ID);
+                var swap = (CocaineBaseMaterial, baseMat);
+
+                if (clone.StationItem != null)
+                    PrefabCloneUtils.ApplySwaps(clone.StationItem.gameObject, clone.StationItem.name, swap);
+                clone.StoredItem = PrefabCloneUtils.CloneWithMaterials(baseCocaineBaseDefinition.StoredItem, rootGameObject, $"{clone.ID}_Stored", swap);
+                clone.Equippable = PrefabCloneUtils.CloneEquippable(baseCocaineBaseDefinition.Equippable, rootGameObject, clone.ID, swap);
+            }
+            catch (Exception e)
+            {
+                Utility.PrintException(e, $"CocaFactory.ApplyCocaineBaseVisuals('{clone.ID}')");
+            }
         }
 
         private CocaPlant CloneCocaPlant(QualityItemDefinition customLeaf)
@@ -339,6 +498,16 @@ namespace UnicornsCustomSeeds.Seeds
 
             foreach (PlantHarvestable pH in newPlant.GetComponentsInChildren<PlantHarvestable>())
                 pH.Product = customLeaf;
+
+            // The pickable leaves on the plant match the item they turn into. Only the
+            // harvestables: the plant body stays vanilla green.
+            if (CustomLeafMaterials.TryGetValue(customLeaf.ID, out var mats))
+            {
+                var swaps = new[] { (LeafMaterial, mats.leaf), (StemMaterial, mats.stem) };
+                PrefabCloneUtils.ApplySwaps(newHarvestable.gameObject, newHarvestable.name, swaps);
+                foreach (PlantHarvestable pH in newPlant.GetComponentsInChildren<PlantHarvestable>(true))
+                    PrefabCloneUtils.ApplySwaps(pH.gameObject, $"{newPlant.name}/{pH.name}", swaps);
+            }
 
             return newPlant;
         }
@@ -371,6 +540,7 @@ namespace UnicornsCustomSeeds.Seeds
             AvatarEquippable newAvatarEquip = UnityEngine.Object.Instantiate(baseAvatarEquippablePrefab, rootGameObject);
             GrowLabel(newAvatarEquip.transform, newDefId);
             newAvatarEquip.gameObject.name = $"{newDefId}_AvatarEquippable";
+            AvatarEquippableSync.Register(AvatarEquippableSync.KeyPrefix + newDefId, newAvatarEquip);
             return newAvatarEquip;
         }
 

@@ -240,6 +240,8 @@ namespace UnicornsCustomSeeds
                 // at OnSceneWasLoaded time. Poll until it is ready, then initialize.
                 if (CustomPseudoManager.factory == null)
                     MelonCoroutines.Start(InitPseudoFactoryWhenReady());
+                else
+                    CustomPseudoManager.factory.ReapplyTierPrefabs();
             }
         }
 

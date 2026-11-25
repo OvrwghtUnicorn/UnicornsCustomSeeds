@@ -43,6 +43,7 @@ namespace UnicornsCustomSeeds.Seeds
         private readonly LiquidMethDefinition baseLiquidMethDefinition;
         private readonly StationRecipe baseStationRecipe;
         private readonly Transform rootGameObject;
+        private readonly PseudoVisuals visuals;
 
         public PseudoFactory(
             QualityItemDefinition basePseudo,
@@ -64,11 +65,32 @@ namespace UnicornsCustomSeeds.Seeds
             go.SetActive(false);
             GameObject.DontDestroyOnLoad(go);
             rootGameObject = go.transform;
+
+            // Must run before any custom pseudo is cloned: CloneCustomPseudo copies the tier
+            // definition, so its prefab references have to be the coloured tier clones already.
+            visuals = new PseudoVisuals(rootGameObject);
+            ReapplyTierPrefabs();
+        }
+
+        /// <summary>
+        /// Points the vanilla pseudo tiers at their colour-coded pack prefabs. Idempotent; Core
+        /// calls it on every Main load in case the game reloaded a definition object.
+        /// </summary>
+        public void ReapplyTierPrefabs()
+        {
+            // Re-resolve from the Registry so a reloaded definition object is the one updated.
+            foreach (string id in new List<string>(basePseudoDefinitions.Keys))
+            {
+                var current = Registry.GetItem<QualityItemDefinition>(id);
+                if (current != null) basePseudoDefinitions[id] = current;
+            }
+            PseudoVisuals.ApplyTierPrefabs(basePseudoDefinitions.Values);
         }
 
         public void DeleteChildren()
         {
             rootGameObject.DeleteChildren(true, false);
+            visuals.ClearMixes();
             CustomPseudoIdToLiquidMethId.Clear();
             pseudoIconCache.Clear();
         }
@@ -179,9 +201,40 @@ namespace UnicornsCustomSeeds.Seeds
             }
 
             AssignLiquidMethIcon(clone, methDef);
+            AssignLiquidMethColors(clone, methDef);
 
             return clone;
         }
+
+        /// <summary>
+        /// Liquid meth isn't coloured by materials: the game paints its visuals from these
+        /// definition fields at equip/store/station time (LiquidMethVisuals.Setup, and
+        /// LiquidMeth_StationItem.Initialize for the lab oven). The clone copied vanilla's
+        /// values, so every custom liquid meth looked vanilla. Each field keeps its vanilla
+        /// alpha — the liquid volume and pour particles are meant to be translucent.
+        /// The cooled solid uses the meth's MainColor so it matches the finished product.
+        /// </summary>
+        private void AssignLiquidMethColors(LiquidMethDefinition clone, MethDefinition methDef)
+        {
+            MethAppearanceSettings appearance = methDef.AppearanceSettings;
+            if (appearance == null || appearance.IsUnintialized())
+                appearance = MethDefinition.GetAppearanceSettings(methDef.Properties);
+
+            if (appearance == null)
+            {
+                Utility.Error($"PseudoFactory: No appearance settings for '{methDef.ID}' — liquid meth keeps vanilla colours.");
+                return;
+            }
+
+            Color main = appearance.MainColor;
+            clone.StaticLiquidColor = WithAlpha(main, clone.StaticLiquidColor.a);
+            clone.LiquidVolumeColor = WithAlpha(main, clone.LiquidVolumeColor.a);
+            clone.PourParticlesColor = WithAlpha(main, clone.PourParticlesColor.a);
+            clone.CookableLiquidColor = WithAlpha(main, clone.CookableLiquidColor.a);
+            clone.CookableSolidColor = WithAlpha(main, clone.CookableSolidColor.a);
+        }
+
+        private static Color WithAlpha(Color c, float a) => new Color(c.r, c.g, c.b, a);
 
         /// <summary>
         /// Generates a per-mix coloured icon for the liquid meth item from the meth mix's
@@ -262,7 +315,10 @@ namespace UnicornsCustomSeeds.Seeds
             }
             
             clone.Description = basePseudoDefinition.Description;
-            clone.StationItem = basePseudoDefinition.StationItem;
+
+            // Own stored/equippable/station prefabs: the tier's coloured pack with a mix-coloured
+            // pill. Replaces sharing the tier's prefabs.
+            visuals.ApplyMixPrefabs(clone, basePseudoDefinition, methDef);
 
             AssignPseudoIcon(clone, methDef);
 
@@ -327,6 +383,9 @@ namespace UnicornsCustomSeeds.Seeds
             if (existing != null)
             {
                 CustomPseudoIdToLiquidMethId[existing.ID] = customLiquidMeth.ID;
+                // Still in the Registry from earlier this session, but DeleteChildren destroyed
+                // its prefabs on scene exit. No-op when they're already built for this save.
+                visuals.ApplyMixPrefabs(existing, basePseudoDefinition, methDef);
                 return existing;
             }
 

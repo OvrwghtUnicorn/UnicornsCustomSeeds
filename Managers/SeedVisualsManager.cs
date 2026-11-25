@@ -379,6 +379,25 @@ namespace UnicornsCustomSeeds.Managers
         /// since near-identical colors are usually low-saturation, where hue barely reads at all.
         /// Each color keeps its own hue — this reshades, it doesn't recolor.
         /// </summary>
+        /// <summary>
+        /// Raises a colour's saturation to at least minSaturation, keeping its hue and
+        /// brightness. Pastel mix colours (bighaze's MainColor is a pale pink, ~0.27
+        /// saturation) read as near-white on a large surface like a coca leaf; this makes the
+        /// hue unmistakable. Already-saturated colours are returned unchanged.
+        /// </summary>
+        public static Color BoostSaturation(Color color, float minSaturation = 0.65f)
+        {
+            Color.RGBToHSV(color, out float h, out float s, out float v);
+            if (s >= minSaturation) return color;
+
+            // White/grey has no real hue (HSV reports 0 = red) — boosting would invent red.
+            if (s < 0.05f) return color;
+
+            Color boosted = Color.HSVToRGB(h, minSaturation, v);
+            boosted.a = color.a;
+            return boosted;
+        }
+
         public static (Color top, Color bottom) BoostContrastIfSimilar(Color top, Color bottom, float similarityThreshold = 0.15f)
         {
             if (ColorDistanceRgb(top, bottom) >= similarityThreshold)
