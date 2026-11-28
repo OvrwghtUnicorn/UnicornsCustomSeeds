@@ -52,10 +52,16 @@ namespace UnicornsCustomSeeds.Patches
             try
             {
                 if (DeferredCookOpsManager.IsReplaying) return true;
-                if (!InstanceFinder.IsClient || InstanceFinder.IsServer) return true;
                 if (operation == null) return true;
 
                 if (DeferredCookOpsManager.IsChemistryOpReady(operation)) return true;
+
+                // HOST: the save loader restores cooks before InitMod injects the custom
+                // recipes (see the finalizer). Park it quietly instead of letting the handler
+                // throw. Keep CurrentCookOperation set, as the handler's first line would,
+                // so OnSpawnServer still sends it to joining clients and the save keeps it.
+                bool onHost = !InstanceFinder.IsClient || InstanceFinder.IsServer;
+                if (onHost) __instance.CurrentCookOperation = operation;
 
                 DeferredCookOpsManager.ParkChemistry(__instance, operation);
                 return false;
@@ -102,10 +108,13 @@ namespace UnicornsCustomSeeds.Patches
             try
             {
                 if (DeferredCookOpsManager.IsReplaying) return true;
-                if (!InstanceFinder.IsClient || InstanceFinder.IsServer) return true;
                 if (operation == null) return true;
 
                 if (DeferredCookOpsManager.IsOvenOpReady(operation)) return true;
+
+                // HOST: same as the chemistry prefix — park quietly, keep the operation set.
+                bool onHost = !InstanceFinder.IsClient || InstanceFinder.IsServer;
+                if (onHost) __instance.CurrentOperation = operation;
 
                 DeferredCookOpsManager.ParkOven(__instance, operation, playButtonPress);
                 return false;

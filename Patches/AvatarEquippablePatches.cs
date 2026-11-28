@@ -35,8 +35,15 @@ namespace UnicornsCustomSeeds.Patches
                 // Already holding exactly this (full tagged string): keep it. The join resync
                 // below is an ObserversRpc, so players who can already see the item receive it
                 // too — without this they would unequip and re-equip it.
+                //
+                // _equipped matters: vanilla never clears CurrentEquippable on unequip, and
+                // Destroy is deferred to the end of the frame. A client switching A → B runs
+                // "" and B locally, then receives the server's echo of both. The echoed ""
+                // unequips B; if the echoed B lands in the same frame, B still looks alive and
+                // matches — keeping it would leave the player holding nothing once it is
+                // destroyed.
                 AvatarEquippable current = __instance.CurrentEquippable;
-                if (current != null && current.AssetPath == assetPath)
+                if (current != null && current._equipped && current.AssetPath == assetPath)
                 {
                     __result = current;
                     return false;

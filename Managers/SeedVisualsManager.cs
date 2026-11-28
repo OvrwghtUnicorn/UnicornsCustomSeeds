@@ -314,11 +314,25 @@ namespace UnicornsCustomSeeds.Managers
             float botR = bottom.r * 255f, botG = bottom.g * 255f, botB = bottom.b * 255f;
 
             const float inv255 = 1f / 255f;
-            int denom = height - 1 <= 0 ? 1 : height - 1;
 
-            for (int y = 0; y < height; y++)
+            // Stretch the gradient over the rows that actually contain key colour, not the
+            // whole icon. The fill rarely spans the full height (the syringe's covers about
+            // 13%–75% of it, the spawn bag's 13%–57%), so a full-height gradient put the top
+            // colour over empty space and diluted both ends.
+            int firstRow = -1, lastRow = -1;
+            for (int y = 0; y < height && firstRow < 0; y++)
+                if (RowHasKey(pixels, y * width, width)) firstRow = y;
+            for (int y = height - 1; y >= 0 && lastRow < 0; y--)
+                if (RowHasKey(pixels, y * width, width)) lastRow = y;
+            if (firstRow < 0) return; // no placeholder in this icon
+
+            int span = lastRow - firstRow <= 0 ? 1 : lastRow - firstRow;
+
+            for (int y = firstRow; y <= lastRow; y++)
             {
-                float t = (float)y / denom;
+                // Texture row 0 is the bottom of the icon. t runs 0 (bottom of the fill) → 1
+                // (top of the fill).
+                float t = (float)(y - firstRow) / span;
                 float gradR = botR + (topR - botR) * t;
                 float gradG = botG + (topG - botG) * t;
                 float gradB = botB + (topB - botB) * t;
@@ -351,6 +365,18 @@ namespace UnicornsCustomSeeds.Managers
             }
         }
 
+        /// <summary>True if the row has a pixel the fill would touch (same test as the fill loop).</summary>
+        private static bool RowHasKey(Color32[] pixels, int rowStart, int width)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                Color32 p = pixels[rowStart + x];
+                int minRB = p.r < p.b ? p.r : p.b;
+                if (minRB - p.g >= MinKeyAmount * 255f) return true;
+            }
+            return false;
+        }
+
         private static byte ToByte(float v)
         {
             if (v <= 0f) return 0;
@@ -370,16 +396,6 @@ namespace UnicornsCustomSeeds.Managers
         }
 
         /// <summary>
-        /// If top/bottom are too close to produce a visible gradient (e.g. cocaine/meth mixes
-        /// that land on nearly the same off-white), spreads them apart in HSV space instead of
-        /// picking a 3rd stored color (unlike shrooms, coca/meth only have two colors to work
-        /// with). Lightens the lighter one toward white and darkens the darker one toward black,
-        /// each by half the remaining headroom, so separation happens regardless of how close to
-        /// the extremes the original values already are. Also nudges saturation up slightly,
-        /// since near-identical colors are usually low-saturation, where hue barely reads at all.
-        /// Each color keeps its own hue — this reshades, it doesn't recolor.
-        /// </summary>
-        /// <summary>
         /// Raises a colour's saturation to at least minSaturation, keeping its hue and
         /// brightness. Pastel mix colours (bighaze's MainColor is a pale pink, ~0.27
         /// saturation) read as near-white on a large surface like a coca leaf; this makes the
@@ -398,6 +414,37 @@ namespace UnicornsCustomSeeds.Managers
             return boosted;
         }
 
+        /// <summary>
+        /// Makes a colour readable on a ~100px icon: saturation at least minSaturation and
+        /// brightness (HSV value) at least minValue, keeping the hue. For the shroom spots
+        /// colour, which the game builds by blending from black (so it comes out dark), and the
+        /// secondary colour, which it blends from near-white (so it comes out pale). Fully
+        /// opaque, since the spots colour carries a partial alpha from that blend.
+        /// White/grey stays as it is, since it has no hue to strengthen.
+        /// </summary>
+        public static Color Vivid(Color color, float minSaturation = 0.55f, float minValue = 0.6f)
+        {
+            Color.RGBToHSV(color, out float h, out float s, out float v);
+            if (s < 0.05f) return new Color(color.r, color.g, color.b, 1f);
+
+            if (s < minSaturation) s = minSaturation;
+            if (v < minValue) v = minValue;
+
+            Color vivid = Color.HSVToRGB(h, s, v);
+            vivid.a = 1f;
+            return vivid;
+        }
+
+        /// <summary>
+        /// If top/bottom are too close to produce a visible gradient (e.g. cocaine/meth mixes
+        /// that land on nearly the same off-white), spreads them apart in HSV space instead of
+        /// picking a 3rd stored color (unlike shrooms, coca/meth only have two colors to work
+        /// with). Lightens the lighter one toward white and darkens the darker one toward black,
+        /// each by half the remaining headroom, so separation happens regardless of how close to
+        /// the extremes the original values already are. Also nudges saturation up slightly,
+        /// since near-identical colors are usually low-saturation, where hue barely reads at all.
+        /// Each color keeps its own hue — this reshades, it doesn't recolor.
+        /// </summary>
         public static (Color top, Color bottom) BoostContrastIfSimilar(Color top, Color bottom, float similarityThreshold = 0.15f)
         {
             if (ColorDistanceRgb(top, bottom) >= similarityThreshold)

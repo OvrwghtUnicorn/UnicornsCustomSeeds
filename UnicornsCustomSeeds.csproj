@@ -91,6 +91,7 @@
 		<Compile Include="Seeds\PseudoVisuals.cs" />
 		<Compile Include="Seeds\PrefabCloneUtils.cs" />
 		<Compile Include="Patches\CauldronLeafVisualPatches.cs" />
+		<Compile Include="Patches\ShroomSpawnChunkContainmentPatch.cs" />
 		<Folder Include="Assets\" />
 		<EmbeddedResource Include="Assets\customshaders" />
 		<!--Uncomment
