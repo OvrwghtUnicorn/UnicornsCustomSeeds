@@ -44,7 +44,7 @@ namespace UnicornsCustomSeeds
         public const string Description = "Your good buddy Unicorn can help you synthesize seeds";
         public const string Author = "OverweightUnicorn";
         public const string Company = "UnicornsCanMod";
-        public const string Version = "2.1.0";
+        public const string Version = "2.2.0";
         public const string DownloadLink = null;
     }
 
@@ -226,6 +226,7 @@ namespace UnicornsCustomSeeds
                 StashManager.ClearCaches();
                 DeferredSlotsManager.ClearAll();
                 DeferredCookOpsManager.ClearAll();
+                ShroomColonySync.ClearAll();
                 ModInitialized = false;
             }
             else

@@ -452,6 +452,7 @@ namespace UnicornsCustomSeeds.Managers
             catch (Exception ex) { Utility.PrintException(ex); }
 
             Utility.Log($"NetworkSyncManager: Rebuilt syringe '{newSyringe.ID}'.");
+            ShroomColonySync.TryApplyAll();
             DeferredSlotsManager.TryReplayAll();
             DeferredCookOpsManager.TryReplayAll();
         }

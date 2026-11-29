@@ -5,8 +5,8 @@
 		<RootNamespace>UnicornsCustomSeeds</RootNamespace>
 		<LangVersion>default</LangVersion>
 		<IsPackable>false</IsPackable>
-		<AssemblyVersion>2.1.0</AssemblyVersion>
-		<FileVersion>2.1.0</FileVersion>
+		<AssemblyVersion>2.2.0</AssemblyVersion>
+		<FileVersion>2.2.0</FileVersion>
 		<NeutralLanguage>en-US</NeutralLanguage>
 		<LangVersion>latest</LangVersion>
 		<ImplicitUsings>enable</ImplicitUsings>
@@ -92,6 +92,7 @@
 		<Compile Include="Seeds\PrefabCloneUtils.cs" />
 		<Compile Include="Patches\CauldronLeafVisualPatches.cs" />
 		<Compile Include="Patches\ShroomSpawnChunkContainmentPatch.cs" />
+		<Compile Include="Managers\ShroomColonySync.cs" />
 		<Folder Include="Assets\" />
 		<EmbeddedResource Include="Assets\customshaders" />
 		<!--Uncomment

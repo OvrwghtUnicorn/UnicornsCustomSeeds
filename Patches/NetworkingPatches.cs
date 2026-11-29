@@ -171,6 +171,13 @@ namespace UnicornsCustomSeeds.Patches
                 return;
             }
 
+            // Server -> client: which custom spawn a bed's colony was grown from.
+            if (name.StartsWith(ShroomColonySync.PREFIX))
+            {
+                ShroomColonySync.Handle(name);
+                return;
+            }
+
             if (name.StartsWith("[NET-QUEST]") && InstanceFinder.IsClientOnly)
             {
                 string parsed = name.Replace("[NET-QUEST]", "");
